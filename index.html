@@ -78,37 +78,69 @@
     <p class="note">Demo mode: the result is a placeholder until the backend is built in Week 2.</p>
   </div>
 
-  <script>
-    const form = document.getElementById('shortenForm');
-    const input = document.getElementById('longUrl');
-    const resultBox = document.getElementById('result');
-    const shortLink = document.getElementById('shortLink');
-    const errorBox = document.getElementById('error');
-    const copyBtn = document.getElementById('copyBtn');
+ <script>
+  const API_URL = 'https://6rv4vepbaj.execute-api.ap-southeast-2.amazonaws.com'; // no slash at the end
 
-    form.addEventListener('submit', function (event) {
-      event.preventDefault();
-      errorBox.textContent = '';
+  const form = document.getElementById('shortenForm');
+  const input = document.getElementById('longUrl');
+  const resultBox = document.getElementById('result');
+  const shortLink = document.getElementById('shortLink');
+  const errorBox = document.getElementById('error');
+  const copyBtn = document.getElementById('copyBtn');
 
-      const url = input.value.trim();
-      if (!url.startsWith('http://') && !url.startsWith('https://')) {
-        errorBox.textContent = 'Please enter a link starting with http:// or https://';
-        resultBox.style.display = 'none';
+  form.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    errorBox.textContent = '';
+    resultBox.style.display = 'none';
+
+    const url = input.value.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      errorBox.textContent = 'Please enter a link starting with http:// or https://';
+      return;
+    }
+
+    try {
+      const response = await fetch(API_URL + '/shorten', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url })
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        errorBox.textContent = data.error || 'Something went wrong.';
         return;
       }
 
-      // Fake result for Week 1. Week 2 replaces this with a call to the API.
-      const fakeCode = Math.random().toString(36).substring(2, 8);
-      shortLink.textContent = 'https://lnk.sn/' + fakeCode;
+      shortLink.textContent = data.shortUrl;
       resultBox.style.display = 'block';
       copyBtn.textContent = 'Copy';
-    });
+    } catch (err) {
+      errorBox.textContent = 'Could not reach the server. Try again.';
+    }
+  });
 
     copyBtn.addEventListener('click', function () {
-      navigator.clipboard.writeText(shortLink.textContent).then(function () {
+    const text = shortLink.textContent;
+
+    function fallbackCopy() {
+      const box = document.createElement('textarea');
+      box.value = text;
+      document.body.appendChild(box);
+      box.select();
+      document.execCommand('copy');
+      document.body.removeChild(box);
+      copyBtn.textContent = 'Copied!';
+    }
+
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () {
         copyBtn.textContent = 'Copied!';
-      });
-    });
-  </script>
+      }).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+  });
+</script>
 </body>
 </html>
