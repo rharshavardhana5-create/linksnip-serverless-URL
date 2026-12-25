@@ -1,0 +1,18 @@
+CODES = {
+    "abc123": "https://www.google.com",
+    "aws123": "https://aws.amazon.com",
+}
+
+
+def lambda_handler(event, context):
+    code = (event.get("pathParameters") or {}).get("code", "")
+    url = CODES.get(code)
+
+    if url:
+        return {"statusCode": 302, "headers": {"Location": url}}
+
+    return {
+        "statusCode": 404,
+        "headers": {"Content-Type": "application/json"},
+        "body": '{"error": "Short code not found"}',
+    }
