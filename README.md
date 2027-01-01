@@ -18,7 +18,8 @@ Architecture plan
 3.  A Lambda function creates a random short code.
 4.  A DynamoDB table stores the short code and the long URL.
 5.  Visiting a short link calls a second Lambda function, which looks up the code and redirects with a 302.
-6.  ## Week 2: Shorten and redirect API
+6.  
+7.  ## Week 2: Shorten and redirect API
 
 - Lambda `shorten` (Python): reads `url` from the request body and returns a random 6-character code
 - Lambda `redirect` (Python): reads `code` from the path and returns a 302 with a `Location` header, using a small hardcoded dictionary for now. Unknown codes return a 404
@@ -30,7 +31,16 @@ Architecture plan
 
 Lambda functions don't share memory, and each invocation can run in a fresh environment. A code created by `shorten` is never seen by `redirect`, so only the hardcoded codes (`abc123`, `aws123`) redirect. Week 3 fixes this by storing links in DynamoDB.
 Roadmap
-• Week 3: DynamoDB storage, validation, least-privilege IAM
+## Week 3: DynamoDB storage and validation
+
+- DynamoDB table `links` (partition key `code`, on-demand capacity) stores `code`, `longUrl` and `createdAt`
+- `shorten` saves each link with `put_item`. A conditional write (`attribute_not_exists(code)`) means an existing code is never overwritten, and it retries with a new code on a clash
+- `redirect` looks the code up with `get_item` and returns a 302. Unknown codes still return a 404
+- Least-privilege IAM: the `shorten` role can only do `dynamodb:PutItem` and the `redirect` role can only do `dynamodb:GetItem`, both on the `links` table only
+- Input validation in `shorten`: the URL must start with `http://` or `https://`, be under 2048 characters, and not point to the API itself. Otherwise it returns a 400 with a clear message, shown on the landing page
+- Database errors are caught and returned as friendly 500 responses
+- Any short link now works from any browser or device
+
 • Week 4: click analytics, custom aliases, cleanup
 Tech
 HTML, CSS, JavaScript, Amazon S3 (now); AWS Lambda, API Gateway, DynamoDB (coming).
