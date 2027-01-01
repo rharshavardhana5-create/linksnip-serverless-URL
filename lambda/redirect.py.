@@ -1,16 +1,34 @@
-CODES = {
-    "abc123": "https://www.google.com",
-    "aws123": "https://aws.amazon.com",
-}
+import boto3
+from botocore.exceptions import ClientError
+
+dynamodb = boto3.resource("dynamodb")
+table = dynamodb.Table("links")
 
 
 def lambda_handler(event, context):
     code = (event.get("pathParameters") or {}).get("code", "")
-    url = CODES.get(code)
 
-    if url:
-        return {"statusCode": 302, "headers": {"Location": url}}
+    if not code:
+        return not_found()
 
+    try:
+        result = table.get_item(Key={"code": code})
+    except ClientError as err:
+        print("DynamoDB error:", err)
+        return {
+            "statusCode": 500,
+            "headers": {"Content-Type": "application/json"},
+            "body": '{"error": "Something went wrong. Please try again."}',
+        }
+
+    item = result.get("Item")
+    if not item:
+        return not_found()
+
+    return {"statusCode": 302, "headers": {"Location": item["longUrl"]}}
+
+
+def not_found():
     return {
         "statusCode": 404,
         "headers": {"Content-Type": "application/json"},
