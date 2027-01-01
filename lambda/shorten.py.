@@ -1,6 +1,17 @@
 import json
 import secrets
 import string
+from datetime import datetime, timezone
+from urllib.parse import urlparse
+
+import boto3
+from botocore.exceptions import ClientError
+
+dynamodb = boto3.resource("dynamodb")
+table = dynamodb.Table("links")
+
+ALPHABET = string.ascii_letters + string.digits
+MAX_URL_LENGTH = 2048
 
 
 def respond(status, data):
@@ -11,6 +22,10 @@ def respond(status, data):
     }
 
 
+def make_code():
+    return "".join(secrets.choice(ALPHABET) for _ in range(6))
+
+
 def lambda_handler(event, context):
     try:
         body = json.loads(event.get("body") or "{}")
@@ -18,13 +33,38 @@ def lambda_handler(event, context):
         return respond(400, {"error": "Invalid JSON"})
 
     url = (body.get("url") or "").strip()
+
     if not url:
         return respond(400, {"error": "url is required"})
-
-    alphabet = string.ascii_letters + string.digits
-    code = "".join(secrets.choice(alphabet) for _ in range(6))
+    if not (url.startswith("http://") or url.startswith("https://")):
+        return respond(400, {"error": "URL must start with http:// or https://"})
+    if len(url) > MAX_URL_LENGTH:
+        return respond(400, {"error": "URL is too long"})
 
     domain = event.get("requestContext", {}).get("domainName", "")
-    short_url = f"https://{domain}/{code}" if domain else code
+    host = (urlparse(url).hostname or "").lower()
+    if domain and host == domain.lower():
+        return respond(400, {"error": "You cannot shorten a link to this service itself"})
 
-    return respond(200, {"code": code, "shortUrl": short_url, "longUrl": url})
+    created_at = datetime.now(timezone.utc).isoformat()
+
+    for _ in range(5):
+        code = make_code()
+        try:
+            table.put_item(
+                Item={"code": code, "longUrl": url, "createdAt": created_at},
+                ConditionExpression="attribute_not_exists(code)",
+            )
+        except ClientError as err:
+            if err.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                continue  # code already exists, try a new one
+            print("DynamoDB error:", err)
+            return respond(500, {"error": "Something went wrong saving your link. Please try again."})
+        except Exception as err:
+            print("Unexpected error:", err)
+            return respond(500, {"error": "Something went wrong. Please try again."})
+
+        short_url = f"https://{domain}/{code}" if domain else code
+        return respond(200, {"code": code, "shortUrl": short_url, "longUrl": url})
+
+    return respond(500, {"error": "Could not create a unique code. Please try again."})
